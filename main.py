@@ -11,7 +11,7 @@ from datetime import datetime, timezone, timedelta
 import aiohttp
 from aiohttp import web
 from urllib.parse import quote
-from qparse import qz_parse_file, qz_shuffle_options, QZ_MAX_BYTES
+from qparse import qz_parse_file, qz_shuffle_options, QZ_MAX_BYTES, PDF_OK
 from aiogram import Bot, Dispatcher, F, BaseMiddleware
 from aiogram.exceptions import TelegramRetryAfter
 from aiogram.filters import CommandStart, Command, CommandObject
@@ -164,46 +164,52 @@ TR = {
     # --- tezkor quiz ---
     "fast_help": (
         "⚡ Tezkor quiz tuzish\n\n"
-        "Savollar faylini yuboring: .xlsx (Excel), .docx (Word) yoki .txt, 5 MB gacha. "
+        "Savollar faylini yuboring: .xlsx (Excel), .docx (Word), .pdf, .csv yoki .txt, 5 MB gacha. "
         "Matnni oddiy xabar qilib yozib yuborsangiz ham bo'ladi.\n"
-        "❗ PDF fayl o'qilmaydi. Uni Word yoki Excelga o'tkazib yuboring.\n\n"
+        "ℹ️ PDF faqat matnli bo'lsa o'qiladi (skaner qilingan rasm bo'lsa o'qilmaydi). Eski .xls/.doc bo'lsa, .xlsx/.docx qilib saqlang.\n\n"
         "Namuna (Word, txt yoki matn):\n"
         "1. Hujayraning energiya markazi qaysi?\n"
         "A) Yadro\nB) Mitoxondriya\nC) Ribosoma\nD) Goldji\n"
         "Javob: B\n\n"
+        "Variantlar A) B) C) D) yoki 1) 2) 3) 4) ko'rinishida bo'lishi mumkin.\n\n"
         "To'g'ri javobni belgilash usullari: «Javob: B» qatori, variant oldiga yoki oxiriga * yoki +, "
         "yoki to'g'ri variantni qalin (bold) yozish.\n\n"
-        "Excel: 1-ustun savol, keyingi ustunlar variantlar, oxirgi ustun to'g'ri javob (A, B, C yoki variantning o'zi).\n\n"
+        "Excel: 1-ustun savol, keyingi ustunlar variantlar, oxirgi ustun to'g'ri javob (A, B, C yoki variantning o'zi). "
+        "Yoki «Savol | To'g'ri javob | Variant 2 | Variant 3 | Variant 4» tartibida (to'g'ri javob 2-ustunda). Barcha varaqlar o'qiladi.\n\n"
         "⚠️ Agar faylda to'g'ri javob umuman belgilanmagan bo'lsa, har savolning 1-varianti "
         "(Excelda savoldan keyingi 1-ustun) to'g'ri javob deb olinadi. Variantlar quizda aralashtiriladi.\n\n"
         "Bekor qilish: /bekor",
         "⚡ Quick quiz from file\n\n"
-        "Send a file with questions: .xlsx (Excel), .docx (Word) or .txt, up to 5 MB. "
+        "Send a file with questions: .xlsx (Excel), .docx (Word), .pdf, .csv or .txt, up to 5 MB. "
         "You can also just paste the text as a message.\n"
-        "❗ PDF files cannot be read. Please convert them to Word or Excel first.\n\n"
+        "ℹ️ PDF is read only if it contains text (scanned images cannot be read). Old .xls/.doc files: save as .xlsx/.docx.\n\n"
         "Example (Word, txt or text):\n"
         "1. What is the energy center of the cell?\n"
         "A) Nucleus\nB) Mitochondria\nC) Ribosome\nD) Golgi\n"
         "Answer: B\n\n"
+        "Options can be written as A) B) C) D) or 1) 2) 3) 4).\n\n"
         "Ways to mark the correct answer: an «Answer: B» line, a * or + before or after the option, "
         "or make the correct option bold.\n\n"
         "Excel: column 1 is the question, the next columns are options, the last column is the correct answer "
-        "(A, B, C or the option text).\n\n"
+        "(A, B, C or the option text). Or «Question | Correct answer | Option 2 | Option 3 | Option 4» (correct answer in column 2). "
+        "All sheets are read.\n\n"
         "⚠️ If no correct answer is marked anywhere in the file, the 1st option of every question "
         "(in Excel, the 1st column after the question) is taken as correct. Options are shuffled in the quiz.\n\n"
         "To cancel: /bekor",
         "⚡ Быстрый квиз из файла\n\n"
-        "Отправьте файл с вопросами: .xlsx (Excel), .docx (Word) или .txt, до 5 МБ. "
+        "Отправьте файл с вопросами: .xlsx (Excel), .docx (Word), .pdf, .csv или .txt, до 5 МБ. "
         "Можно просто вставить текст в сообщение.\n"
-        "❗ PDF-файлы не читаются. Сначала преобразуйте их в Word или Excel.\n\n"
+        "ℹ️ PDF читается только с текстом (сканы-картинки не читаются). Старые .xls/.doc сохраните как .xlsx/.docx.\n\n"
         "Пример (Word, txt или текст):\n"
         "1. Что является энергетическим центром клетки?\n"
         "A) Ядро\nB) Митохондрия\nC) Рибосома\nD) Гольджи\n"
         "Ответ: B\n\n"
+        "Варианты можно писать как A) B) C) D) или 1) 2) 3) 4).\n\n"
         "Как отметить правильный ответ: строка «Ответ: B», знак * или + перед или после варианта, "
         "либо выделите правильный вариант жирным.\n\n"
         "Excel: 1-й столбец — вопрос, следующие — варианты, последний — правильный ответ "
-        "(A, B, C или текст варианта).\n\n"
+        "(A, B, C или текст варианта). Или «Вопрос | Правильный ответ | Вариант 2 | Вариант 3 | Вариант 4» (правильный — во 2-м столбце). "
+        "Читаются все листы.\n\n"
         "⚠️ Если правильные ответы нигде не отмечены, правильным считается 1-й вариант каждого вопроса "
         "(в Excel — 1-й столбец после вопроса). В квизе варианты перемешиваются.\n\n"
         "Отмена: /bekor"),
@@ -218,8 +224,12 @@ TR = {
                   "❌ {e}\n\nНажмите «{b}», чтобы снова увидеть пример."),
     "pe_no_sheet": ("Excel faylida varaq topilmadi.", "No sheet found in the Excel file.", "В файле Excel не найден лист."),
     "pe_big": ("Fayl juda katta (5 MB gacha).", "The file is too large (up to 5 MB).", "Файл слишком большой (до 5 МБ)."),
-    "pe_fmt": ("Faqat .docx, .xlsx yoki .txt fayllar qabul qilinadi.", "Only .docx, .xlsx or .txt files are accepted.",
-               "Принимаются только файлы .docx, .xlsx или .txt."),
+    "pe_fmt": ("Faqat .xlsx, .docx, .pdf, .csv yoki .txt fayllar qabul qilinadi (.xls/.doc bo'lsa, .xlsx/.docx qilib saqlang).",
+               "Only .xlsx, .docx, .pdf, .csv or .txt files are accepted (for .xls/.doc, save as .xlsx/.docx).",
+               "Принимаются только файлы .xlsx, .docx, .pdf, .csv или .txt (для .xls/.doc сохраните как .xlsx/.docx)."),
+    "pe_scan": ("PDFda matn topilmadi (skaner qilingan rasm bo'lishi mumkin). Matnli PDF yoki Word/Excel yuboring.",
+                "No text found in the PDF (it may be a scanned image). Send a text PDF or Word/Excel.",
+                "В PDF не найден текст (возможно, это скан). Отправьте PDF с текстом или Word/Excel."),
     "pe_unreadable": ("Faylni o'qib bo'lmadi. Fayl buzilmaganini tekshiring.", "Couldn't read the file. Check that it isn't corrupted.",
                       "Не удалось прочитать файл. Проверьте, что он не повреждён."),
     "pe_empty": ("Fayldan savol topilmadi.", "No questions found in the file.", "В файле не найдено вопросов."),
@@ -733,6 +743,17 @@ def _qz_state(m, *steps):
     return bool(w) and w["step"] in steps and time.time() - w["ts"] < QZ_STATE_TTL
 
 
+FAST_STEPS = ("file", "mode", "size", "count", "time")
+
+
+def _qz_fast_state(m):
+    """Tezkor quiz jarayonida (qo'lda tuzishda emas) yangi fayl/matn qabul qilinadi: tanlov bosqichlarida ham."""
+    uid = m.from_user.id if m.from_user else None
+    w = qz_w.get(uid) if uid else None
+    return (bool(w) and w.get("src") == "fast" and w["step"] in FAST_STEPS
+            and time.time() - w["ts"] < QZ_STATE_TTL)
+
+
 def _qz_plain_text(m):
     return bool(m.text) and not m.text.startswith("/") and m.text not in _menu_texts()
 
@@ -840,7 +861,7 @@ async def btn_fast(msg: Message):
     if await need_subscribe(msg, lg):
         return
     feedback_mode.pop(msg.from_user.id, None)
-    w = {"step": "file", "ts": time.time(), "mode": None}
+    w = {"step": "file", "ts": time.time(), "mode": None, "src": "fast"}
     qz_w[msg.from_user.id] = w
     await _say(msg, w, tr(lg, "fast_help"), reply_markup=menu_kb(lg))
 
@@ -854,8 +875,12 @@ async def qz_after_parse(msg, name, data, lg):
         key = e.args[0][0] if e.args and isinstance(e.args[0], tuple) else "pe_unreadable"
         await msg.answer(tr(lg, "parse_err", e=tr(lg, key), b=tr(lg, "b_fast")))
         return
-    w = qz_w[uid]
-    w.update(step="mode", qs=qs, title=qz_pretty_title(name), ts=time.time())
+    w = qz_w.get(uid)
+    if not w:                                                   # fayl o'qilayotganda jarayon bekor qilingan/eskirgan
+        return
+    for k in ("size", "count", "secs", "busy"):                  # yangi fayl: eski tanlovlar tozalanadi
+        w.pop(k, None)
+    w.update(step="mode", mode=None, qs=qs, title=qz_pretty_title(name), ts=time.time())
     text = tr(lg, "found", n=len(qs))
     if notes:
         text += "".join("\n⚠️ " + tr(lg, k, n=n) for k, n in notes)
@@ -864,12 +889,12 @@ async def qz_after_parse(msg, name, data, lg):
         [(tr(lg, "b_all"), "qz:m:all")], [(tr(lg, "b_rnd"), "qz:m:rnd")], [(tr(lg, "b_cancel"), "qz:x")]]))
 
 
-@dp.message(F.document, lambda m: _qz_state(m, "file"))
+@dp.message(F.document, _qz_fast_state)
 async def fast_on_file(msg: Message):
     lg = await lang_of(msg.from_user)
     doc = msg.document
     name = doc.file_name or "test.txt"
-    if name.lower().endswith(".pdf"):
+    if name.lower().endswith(".pdf") and not PDF_OK:
         await msg.answer(tr(lg, "pdf_no"))
         return
     if doc.file_size and doc.file_size > QZ_MAX_BYTES:
@@ -885,7 +910,7 @@ async def fast_on_file(msg: Message):
     await qz_after_parse(msg, name, data, lg)
 
 
-@dp.message(lambda m: _qz_state(m, "file") and _qz_plain_text(m) and len(m.text) > 40)
+@dp.message(lambda m: _qz_fast_state(m) and _qz_plain_text(m) and len(m.text) > 40)
 async def fast_on_text(msg: Message):
     lg = await lang_of(msg.from_user)
     await qz_after_parse(msg, "test.txt", msg.text.encode("utf-8"), lg)
@@ -1034,6 +1059,10 @@ async def qz_on_cb(cb: CallbackQuery):
         qz_w.pop(uid, None)
         await cb.answer(tr(lg, "expired"), show_alert=True)
         return
+    need = {"m": "mode", "s": "size", "c": "count", "t": "time"}.get(kind)
+    if need and w.get("step") != need:                           # eskirgan/takroriy tugma
+        await cb.answer()
+        return
     w["ts"] = time.time()
     n = len(w.get("qs") or [])
     if kind == "m":
@@ -1060,10 +1089,17 @@ async def qz_on_cb(cb: CallbackQuery):
         w["step"] = "time"
         await _ask_time(cb.message, w, lg)
     elif kind == "t":
-        w["secs"] = max(5, min(int(parts[2]), 600))
-        if w.get("last"):
-            await _del_id(cb.message.chat.id, w["last"])
-        await qz_create(cb, w, lg)
+        if w.get("busy"):                                        # tez ikki marta bosilsa, quiz ikkita yaratilmasin
+            await cb.answer()
+            return
+        w["busy"] = True
+        try:
+            w["secs"] = max(5, min(int(parts[2]), 600))
+            if w.get("last"):
+                await _del_id(cb.message.chat.id, w["last"])
+            await qz_create(cb, w, lg)
+        finally:
+            w["busy"] = False
         return
     await cb.answer()
 
@@ -1189,12 +1225,19 @@ async def qz_send(uid):
                                 correct_option_id=q["c"], is_anonymous=False, open_period=s["secs"], **extra)
     except Exception as e:
         print("quiz savol yuborilmadi:", e)
+        s["fails"] = s.get("fails", 0) + 1
+        if s["fails"] < 3:                                       # shu savolni o'tkazib yuboramiz (natijada "o'tkazildi")
+            s["bad"].append((s["i"], None))
+            s["i"] += 1
+            await qz_send(uid)
+            return
         qz_sessions.pop(uid, None)
         try:
             await bot.send_message(s["chat"], tr(s["lg"], "send_fail"))
         except Exception:
             pass
         return
+    s["fails"] = 0
     s["poll_id"], s["mid"] = m.poll.id, m.message_id
     s["task"] = asyncio.create_task(qz_timeout(uid, s["i"], s["secs"]))
 
