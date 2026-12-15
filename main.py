@@ -11,7 +11,7 @@ from datetime import datetime, timezone, timedelta
 import aiohttp
 from aiohttp import web
 from urllib.parse import quote
-from qparse import qz_parse_file, qz_shuffle_options, QZ_MAX_BYTES, PDF_OK
+from qparse import qz_parse_file, qz_shuffle_options, qz_preview, QZ_MAX_BYTES, PDF_OK
 from aiogram import Bot, Dispatcher, F, BaseMiddleware
 from aiogram.exceptions import TelegramRetryAfter
 from aiogram.filters import CommandStart, Command, CommandObject
@@ -164,9 +164,9 @@ TR = {
     # --- tezkor quiz ---
     "fast_help": (
         "⚡ Tezkor quiz tuzish\n\n"
-        "Savollar faylini yuboring: .xlsx (Excel), .docx (Word), .pdf, .csv yoki .txt, 5 MB gacha. "
+        "Savollar faylini yuboring: .xlsx/.xls (Excel), .docx (Word), .pdf, .csv, .txt (yoki .rtf, .odt, .ods, .html), 5 MB gacha. "
         "Matnni oddiy xabar qilib yozib yuborsangiz ham bo'ladi.\n"
-        "ℹ️ PDF faqat matnli bo'lsa o'qiladi (skaner qilingan rasm bo'lsa o'qilmaydi). Eski .xls/.doc bo'lsa, .xlsx/.docx qilib saqlang.\n\n"
+        "ℹ️ PDF faqat matnli bo'lsa o'qiladi (skaner qilingan rasm bo'lsa o'qilmaydi). Eski .doc bo'lsa, .docx qilib saqlang.\n\n"
         "Namuna (Word, txt yoki matn):\n"
         "1. Hujayraning energiya markazi qaysi?\n"
         "A) Yadro\nB) Mitoxondriya\nC) Ribosoma\nD) Goldji\n"
@@ -180,9 +180,9 @@ TR = {
         "(Excelda savoldan keyingi 1-ustun) to'g'ri javob deb olinadi. Variantlar quizda aralashtiriladi.\n\n"
         "Bekor qilish: /bekor",
         "⚡ Quick quiz from file\n\n"
-        "Send a file with questions: .xlsx (Excel), .docx (Word), .pdf, .csv or .txt, up to 5 MB. "
+        "Send a file with questions: .xlsx/.xls (Excel), .docx (Word), .pdf, .csv, .txt (or .rtf, .odt, .ods, .html), up to 5 MB. "
         "You can also just paste the text as a message.\n"
-        "ℹ️ PDF is read only if it contains text (scanned images cannot be read). Old .xls/.doc files: save as .xlsx/.docx.\n\n"
+        "ℹ️ PDF is read only if it contains text (scanned images cannot be read). Old .doc files: save as .docx.\n\n"
         "Example (Word, txt or text):\n"
         "1. What is the energy center of the cell?\n"
         "A) Nucleus\nB) Mitochondria\nC) Ribosome\nD) Golgi\n"
@@ -197,9 +197,9 @@ TR = {
         "(in Excel, the 1st column after the question) is taken as correct. Options are shuffled in the quiz.\n\n"
         "To cancel: /bekor",
         "⚡ Быстрый квиз из файла\n\n"
-        "Отправьте файл с вопросами: .xlsx (Excel), .docx (Word), .pdf, .csv или .txt, до 5 МБ. "
+        "Отправьте файл с вопросами: .xlsx/.xls (Excel), .docx (Word), .pdf, .csv, .txt (или .rtf, .odt, .ods, .html), до 5 МБ. "
         "Можно просто вставить текст в сообщение.\n"
-        "ℹ️ PDF читается только с текстом (сканы-картинки не читаются). Старые .xls/.doc сохраните как .xlsx/.docx.\n\n"
+        "ℹ️ PDF читается только с текстом (сканы-картинки не читаются). Старые .doc сохраните как .docx.\n\n"
         "Пример (Word, txt или текст):\n"
         "1. Что является энергетическим центром клетки?\n"
         "A) Ядро\nB) Митохондрия\nC) Рибосома\nD) Гольджи\n"
@@ -224,9 +224,11 @@ TR = {
                   "❌ {e}\n\nНажмите «{b}», чтобы снова увидеть пример."),
     "pe_no_sheet": ("Excel faylida varaq topilmadi.", "No sheet found in the Excel file.", "В файле Excel не найден лист."),
     "pe_big": ("Fayl juda katta (5 MB gacha).", "The file is too large (up to 5 MB).", "Файл слишком большой (до 5 МБ)."),
-    "pe_fmt": ("Faqat .xlsx, .docx, .pdf, .csv yoki .txt fayllar qabul qilinadi (.xls/.doc bo'lsa, .xlsx/.docx qilib saqlang).",
-               "Only .xlsx, .docx, .pdf, .csv or .txt files are accepted (for .xls/.doc, save as .xlsx/.docx).",
-               "Принимаются только файлы .xlsx, .docx, .pdf, .csv или .txt (для .xls/.doc сохраните как .xlsx/.docx)."),
+    "pe_fmt": ("Qabul qilinadi: .xlsx, .xls, .docx, .pdf, .csv, .txt, .rtf, .odt, .ods, .html (.doc bo'lsa, .docx qilib saqlang).",
+               "Accepted: .xlsx, .xls, .docx, .pdf, .csv, .txt, .rtf, .odt, .ods, .html (for .doc, save as .docx).",
+               "Принимаются: .xlsx, .xls, .docx, .pdf, .csv, .txt, .rtf, .odt, .ods, .html (.doc сохраните как .docx)."),
+    "pe_preview": ("📄 Fayl boshi (bot shuni ko'rdi):", "📄 Start of the file (what the bot saw):",
+                   "📄 Начало файла (что увидел бот):"),
     "pe_scan": ("PDFda matn topilmadi (skaner qilingan rasm bo'lishi mumkin). Matnli PDF yoki Word/Excel yuboring.",
                 "No text found in the PDF (it may be a scanned image). Send a text PDF or Word/Excel.",
                 "В PDF не найден текст (возможно, это скан). Отправьте PDF с текстом или Word/Excel."),
@@ -873,7 +875,12 @@ async def qz_after_parse(msg, name, data, lg):
             qs, notes = await asyncio.to_thread(qz_parse_file, name, data)
     except ValueError as e:
         key = e.args[0][0] if e.args and isinstance(e.args[0], tuple) else "pe_unreadable"
-        await msg.answer(tr(lg, "parse_err", e=tr(lg, key), b=tr(lg, "b_fast")))
+        text = tr(lg, "parse_err", e=tr(lg, key), b=tr(lg, "b_fast"))
+        if key in ("pe_empty", "pe_noans"):                     # fayl boshini ko'rsatamiz: format qanday ekani ko'rinsin
+            pv = qz_preview(name, data)
+            if pv:
+                text += "\n\n" + tr(lg, "pe_preview") + "\n" + "\n".join(pv)
+        await msg.answer(text)
         return
     w = qz_w.get(uid)
     if not w:                                                   # fayl o'qilayotganda jarayon bekor qilingan/eskirgan
@@ -1645,21 +1652,29 @@ async def keepalive():
             print("keepalive xato:", e)
 
 
+async def safe_call(fn, *args, tries=0, **kw):
+    """Telegram so'rovini cheklov (429) yoki tarmoq xatosida kutib, qayta urinadi. tries=0: cheksiz."""
+    n = 0
+    while True:
+        try:
+            return await fn(*args, **kw)
+        except TelegramRetryAfter as e:
+            wait = min(e.retry_after, 120) + 1
+            print(f"Telegram cheklovi: {wait:.0f} soniya kutamiz")
+            await asyncio.sleep(wait)
+        except Exception as e:
+            n += 1
+            print("Ishga tushirishda xato:", repr(e))
+            if tries and n >= tries:
+                return None
+            await asyncio.sleep(min(5 * n, 60))
+
+
 async def main():
     global BOT_USERNAME
     if not SUPABASE_URL or not SUPABASE_KEY:
         raise SystemExit("SUPABASE_URL va SUPABASE_KEY o'zgaruvchilari kiritilmagan.")
-    me = await bot.get_me()
-    BOT_USERNAME = me.username
-    print("Bot ishga tushdi: @" + BOT_USERNAME)
-    await bot.delete_webhook(drop_pending_updates=False)
-    await bot.set_my_commands([
-        BotCommand(command="start", description="Start / Старт"),
-        BotCommand(command="menu", description="Menu / Меню"),
-        BotCommand(command="lang", description="Til / Language / Язык"),
-        BotCommand(command="stop", description="Stop quiz"),
-        BotCommand(command="bekor", description="Cancel"),
-    ])
+    # 1) AVVAL web-server: Render portni darrov ko'rsin (Telegram bilan muammo bo'lsa ham "503" chiqmasin)
     port = os.environ.get("PORT")
     if port:                                   # Render/Railway kabi hostinglar uchun
         app = web.Application()
@@ -1669,7 +1684,28 @@ async def main():
         await web.TCPSite(runner, "0.0.0.0", int(port)).start()
     asyncio.create_task(keepalive())
     asyncio.create_task(cleanup_loop())
-    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    # 2) Telegram: cheklov bo'lsa kutib, qayta uriniladi (bot yiqilmaydi)
+    me = await safe_call(bot.get_me)
+    BOT_USERNAME = me.username
+    print("Bot ishga tushdi: @" + BOT_USERNAME)
+    await safe_call(bot.delete_webhook, drop_pending_updates=False, tries=5)
+    await safe_call(bot.set_my_commands, [
+        BotCommand(command="start", description="Start / Старт"),
+        BotCommand(command="menu", description="Menu / Меню"),
+        BotCommand(command="lang", description="Til / Language / Язык"),
+        BotCommand(command="stop", description="Stop quiz"),
+        BotCommand(command="bekor", description="Cancel"),
+    ], tries=3)
+    # 3) so'rovlarni olish: kutilmagan xato bo'lsa, jarayon o'chmasdan qayta boshlanadi
+    while True:
+        try:
+            await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+            break                              # to'xtatish signali (Render qayta ishga tushirmoqda) – toza chiqamiz
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(min(e.retry_after, 120) + 1)
+        except Exception as e:
+            print("Polling xatosi, qayta boshlanmoqda:", repr(e))
+            await asyncio.sleep(10)
 
 
 if __name__ == "__main__":
